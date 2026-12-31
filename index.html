@@ -201,24 +201,42 @@
       .booking ul { margin: 1.4rem 0 0; padding: 0; list-style: none; display: grid; gap: .7rem; }
       .booking li { display: flex; gap: .65rem; align-items: flex-start; color: #e9dfc9; font-size: .98rem; }
       .booking li svg { width: 1.15rem; height: 1.15rem; flex: none; margin-top: .22rem; color: var(--coral-soft); }
+      .booking > * { min-width: 0; }
       .booking-form {
         background: var(--card); color: var(--ink); border-radius: var(--radius);
         padding: clamp(1.3rem, 3.5vw, 1.9rem);
+        min-width: 0; max-width: 100%;
       }
-      .field { margin-bottom: 1rem; }
+      .field { margin-bottom: 1rem; min-width: 0; max-width: 100%; }
       .field label { display: block; font-weight: 700; font-size: .92rem; margin-bottom: .4rem; }
       .field input, .field select {
-        width: 100%; min-width: 0; padding: .72rem .9rem; border: 1.5px solid var(--line); border-radius: 12px;
+        display: block; box-sizing: border-box;
+        width: 100%; min-width: 0; max-width: 100%;
+        padding: .72rem .9rem; border: 1.5px solid var(--line); border-radius: 12px;
         background: var(--sand); color: var(--ink); font-size: 1rem;
       }
+      /* No iPhone, o campo de data tem largura própria e estoura o cartão
+         se a aparência nativa não for desligada. */
+      .field input[type="date"] {
+        -webkit-appearance: none; appearance: none;
+        text-align: left; line-height: 1.4;
+      }
+      .field input[type="date"]::-webkit-date-and-time-value {
+        text-align: left; margin: 0; min-height: 1.4em;
+      }
+      .field input[type="date"]::-webkit-calendar-picker-indicator {
+        margin-left: auto; padding: 0;
+      }
       .field input:focus, .field select:focus { outline: 2px solid var(--sea-bright); outline-offset: 1px; border-color: transparent; }
-      .dates { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .9rem; }
+      .dates { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .9rem; min-width: 0; max-width: 100%; }
+      .dates > .field { min-width: 0; }
       .nights {
         background: var(--sand-2); border-radius: 12px; padding: .75rem 1rem;
         font-weight: 700; text-align: center; margin-bottom: 1rem; color: var(--sea);
+        max-width: 100%; overflow-wrap: break-word;
       }
       @media (prefers-color-scheme: dark) { .nights { color: var(--ink); } }
-      .booking-form .btn { width: 100%; font-size: 1.05rem; min-height: 3.3rem; }
+      .booking-form .btn { width: 100%; max-width: 100%; box-sizing: border-box; font-size: 1.05rem; min-height: 3.3rem; }
       .form-error { display: none; color: #b3371c; font-weight: 700; font-size: .93rem; margin: .8rem 0 0; text-align: center; }
       @media (prefers-color-scheme: dark) { .form-error { color: #ffab91; } }
       .form-error.show { display: block; }
@@ -313,7 +331,7 @@
         .videos { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
         .video-body { padding: .8rem .85rem .95rem; }
         .video-body h3 { font-size: 1rem; }
-        .booking, .where { grid-template-columns: 1fr; }
+        .booking, .where { grid-template-columns: minmax(0, 1fr); }
         .where-photo { min-height: 14rem; }
         .footer-in { grid-template-columns: 1fr; gap: 1.6rem; }
         body { padding-bottom: calc(4.6rem + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px))); }
@@ -800,12 +818,28 @@
           return Math.round((b - a) / 86400000);
         }
 
-        var today = new Date();
-        today.setHours(0, 0, 0, 0);
-        var defaultIn = new Date(today); defaultIn.setDate(defaultIn.getDate() + 7);
-        var defaultOut = new Date(today); defaultOut.setDate(defaultOut.getDate() + 9);
+        function startOfToday() {
+          var d = new Date();
+          d.setHours(0, 0, 0, 0);
+          return d;
+        }
+        function addDays(date, days) {
+          var d = new Date(date);
+          d.setDate(d.getDate() + days);
+          return d;
+        }
+        function showWarning(message) {
+          errorBox.textContent = message;
+          errorBox.classList.add("show");
+        }
+
+        /* Entrada nunca antes de hoje (data do aparelho do visitante) e
+           saída nunca antes do dia seguinte à entrada. */
+        var today = startOfToday();
+        var defaultIn = addDays(today, 1);
+        var defaultOut = addDays(today, 3);
         checkin.min = toISO(today);
-        checkout.min = toISO(today);
+        checkout.min = toISO(addDays(defaultIn, 1));
         checkin.value = toISO(defaultIn);
         checkout.value = toISO(defaultOut);
 
@@ -830,26 +864,67 @@
           return { a: a, b: b, nights: nights, people: people };
         }
 
-        checkin.addEventListener("change", function () {
+        /* Corrige qualquer data passada ou saída inválida que escape do
+           calendário (digitação, página aberta de um dia para o outro) e
+           devolve o aviso para mostrar à pessoa. */
+        function fixDates(fillEmpty) {
+          var today = startOfToday();
+          checkin.min = toISO(today);
           var a = parseISO(checkin.value);
-          if (a) {
-            var minOut = new Date(a); minOut.setDate(minOut.getDate() + 1);
-            checkout.min = toISO(minOut);
-            var b = parseISO(checkout.value);
-            if (!b || b <= a) checkout.value = toISO(minOut);
+          var b = parseISO(checkout.value);
+          var warning = "";
+          if (!a) {
+            checkout.min = toISO(addDays(today, 1));
+            if (!fillEmpty) return "";
+            a = today;
+            checkin.value = toISO(a);
+            warning = "Ajustamos a entrada para hoje. Confira as datas.";
+          } else if (a < today) {
+            a = today;
+            checkin.value = toISO(a);
+            warning = "A entrada foi ajustada para hoje: não é possível reservar uma data que já passou. Confira.";
           }
+          var minOut = addDays(a, 1);
+          checkout.min = toISO(minOut);
+          if (!b) {
+            if (!fillEmpty) return warning;
+            b = minOut;
+            checkout.value = toISO(b);
+            if (!warning) {
+              warning = "Ajustamos a saída para o dia seguinte à entrada. Confira as datas.";
+            }
+          } else if (b <= a) {
+            b = minOut;
+            checkout.value = toISO(b);
+            if (!warning) {
+              warning = "A saída foi ajustada para o dia seguinte à entrada. Confira as datas.";
+            }
+          }
+          return warning;
+        }
+
+        function onDateChange() {
+          var warning = fixDates(false);
           update();
-        });
-        checkout.addEventListener("change", update);
+          if (warning) showWarning(warning);
+        }
+        checkin.addEventListener("change", onDateChange);
+        checkout.addEventListener("change", onDateChange);
         guests.addEventListener("change", update);
         update();
 
         form.addEventListener("submit", function (event) {
           event.preventDefault();
+          /* Última trava antes do WhatsApp: data passada ou saída inválida
+             é corrigida e avisada, nunca vira mensagem. */
+          var warning = fixDates(true);
           var info = update();
+          if (warning) {
+            showWarning(warning);
+            return;
+          }
           if (!info) {
-            errorBox.textContent = "Confira as datas: a saída precisa ser depois da entrada.";
-            errorBox.classList.add("show");
+            showWarning("Confira as datas: a saída precisa ser depois da entrada.");
             return;
           }
           var name = nameInput.value.trim();
